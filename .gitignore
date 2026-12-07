@@ -1,0 +1,13 @@
+/dist/ocr/core/tesseract-core-lstm.wasm
+/dist/ocr/core/tesseract-core-lstm.wasm.js
+/dist/ocr/core/tesseract-core-simd-lstm.wasm
+/dist/ocr/core/tesseract-core-simd-lstm.wasm.js
+/dist/ocr/core/tesseract-core-simd.wasm
+/dist/ocr/core/tesseract-core-simd.wasm.js
+/dist/ocr/core/tesseract-core.wasm
+/dist/ocr/core/tesseract-core.wasm.js
+/dist/ocr/lang/chi_sim.traineddata.gz
+/dist/ocr/lang/eng.traineddata.gz
+/dist/ocr/tesseract.min.js
+/dist/ocr/worker.min.js
+/dist/vendor/xlsx.full.min.js

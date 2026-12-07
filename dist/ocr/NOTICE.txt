@@ -1,0 +1,5 @@
+Tesseract.js 5.1.1 and Tesseract.js-core 5.1.1 (Apache-2.0).
+https://github.com/naptha/tesseract.js
+https://github.com/naptha/tesseract.js-core
+Chinese Simplified and English fast language models distributed from https://tessdata.projectnaptha.com/4.0.0_fast/ (Tesseract language data, Apache-2.0).
+Images are processed locally in a browser Web Worker.

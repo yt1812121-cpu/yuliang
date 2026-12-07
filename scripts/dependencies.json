@@ -1,0 +1,67 @@
+[
+  {
+    "path": "ocr/core/tesseract-core-lstm.wasm",
+    "url": "https://unpkg.com/tesseract.js-core@5.1.1/tesseract-core-lstm.wasm",
+    "sha256": "5db58ea4d1bd4256be81e8ae3b4fa226c4625dfba1850b1b3308dbf3700e9929"
+  },
+  {
+    "path": "ocr/core/tesseract-core-lstm.wasm.js",
+    "url": "https://unpkg.com/tesseract.js-core@5.1.1/tesseract-core-lstm.wasm.js",
+    "sha256": "8f04aa0cc81e7bde33f80e92fa01a7a665f0b4884d098acf5de9c7104a11dfaa"
+  },
+  {
+    "path": "ocr/core/tesseract-core-simd-lstm.wasm",
+    "url": "https://unpkg.com/tesseract.js-core@5.1.1/tesseract-core-simd-lstm.wasm",
+    "sha256": "66b601224a0c4a8977bc9d92dd39841189f9ca22cc4122fcd7208cdb0961eeef"
+  },
+  {
+    "path": "ocr/core/tesseract-core-simd-lstm.wasm.js",
+    "url": "https://unpkg.com/tesseract.js-core@5.1.1/tesseract-core-simd-lstm.wasm.js",
+    "sha256": "ce20eda9533cbed1e6c2b4276fbae1e0adc61b6754b5513084be601787b457cf"
+  },
+  {
+    "path": "ocr/core/tesseract-core-simd.wasm",
+    "url": "https://unpkg.com/tesseract.js-core@5.1.1/tesseract-core-simd.wasm",
+    "sha256": "baa2f54ef5af43ada4605fd7ae999bde3c6ecc96bfe0d0410b0b4f4a5f9c8b91"
+  },
+  {
+    "path": "ocr/core/tesseract-core-simd.wasm.js",
+    "url": "https://unpkg.com/tesseract.js-core@5.1.1/tesseract-core-simd.wasm.js",
+    "sha256": "63f232c4f7a97b04e52eb940202700b2c6239783a75d0ff0553274fac530cd5c"
+  },
+  {
+    "path": "ocr/core/tesseract-core.wasm",
+    "url": "https://unpkg.com/tesseract.js-core@5.1.1/tesseract-core.wasm",
+    "sha256": "b47a852b19181ae0999f9d970c368cd351135a320ea978b35bd38602d8bcc0bc"
+  },
+  {
+    "path": "ocr/core/tesseract-core.wasm.js",
+    "url": "https://unpkg.com/tesseract.js-core@5.1.1/tesseract-core.wasm.js",
+    "sha256": "2b8c8c92b8788807061fb4bb16c5acdf000c149e100255f879f78d2c58ca9969"
+  },
+  {
+    "path": "ocr/lang/chi_sim.traineddata.gz",
+    "url": "https://tessdata.projectnaptha.com/4.0.0_fast/chi_sim.traineddata.gz",
+    "sha256": "3aa140069a09796b8cb8d3ccd0c052e8ed67f20cddb24b70ffa3344b3b94346b"
+  },
+  {
+    "path": "ocr/lang/eng.traineddata.gz",
+    "url": "https://tessdata.projectnaptha.com/4.0.0_fast/eng.traineddata.gz",
+    "sha256": "18c1ac52b75e35d44735fb6c2a60acfaf23033524653200738e98f0243edb75b"
+  },
+  {
+    "path": "ocr/tesseract.min.js",
+    "url": "https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js",
+    "sha256": "a8e29918d098b2b06e1012bdaeffb4aec0445c5d5654709023e0bd1f442a80e8"
+  },
+  {
+    "path": "ocr/worker.min.js",
+    "url": "https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js",
+    "sha256": "aca1229639fc9907d86f96e825955a2b7c5716d17f3bc3acd71f9c7ab66181fc"
+  },
+  {
+    "path": "vendor/xlsx.full.min.js",
+    "url": "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
+    "sha256": "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41"
+  }
+]
