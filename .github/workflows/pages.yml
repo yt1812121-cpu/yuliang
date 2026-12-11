@@ -18,7 +18,7 @@ jobs:
       - name: Prepare local OCR and spreadsheet assets
         run: python3 scripts/prepare-assets.py
       - name: Verify import and batch classification
-        run: node checks/category-layout.cjs && node checks/import-regression.cjs
+        run: node checks/category-layout.cjs && node checks/import-regression.cjs && node checks/release-v3.cjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
