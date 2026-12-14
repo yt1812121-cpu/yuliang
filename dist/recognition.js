@@ -27,26 +27,34 @@ async function getOCRWorker(){
  await loadOCRLibrary(root);
  let worker,active=true,rejectInitialization;
  const failed=new Promise((_,reject)=>{rejectInitialization=reject;});
- const starting=window.Tesseract.createWorker('chi_sim+eng',1,{
-  workerPath:root+'worker.min.js',corePath:root+'core',langPath:root+'lang',workerBlobURL:false,
-  // The application also works when a mobile browser blocks IndexedDB.
-  cacheMethod:'none',
-  logger:m=>{
-   if(!active||!ocrBusy)return;
-   if(m.status==='recognizing text')updateOCR('正在识别 '+Math.round(m.progress*100)+'%');
-   else if(m.status==='loading language traineddata')updateOCR('正在加载识别字库 '+Math.round(m.progress*100)+'%');
-   else if(/load|initial/.test(m.status))updateOCR('正在准备文字识别');
-  },
-  // v5 leaves createWorker pending for some language/initialization errors.
-  errorHandler:err=>rejectInitialization(Error(String(err)))
- }).then(w=>{if(!active){disposeOCR(w);return null;}worker=w;return w;});
+ let initializing=true,idleTimer,hardTimer,lastStatus='',lastProgress=-1;
+ const timeout=()=>rejectInitialization(Error('文字识别初始化超时'));
+ const resetIdle=()=>{clearTimeout(idleTimer);idleTimer=setTimeout(timeout,50000);};
+ resetIdle();
+ hardTimer=setTimeout(timeout,120000);
  try{
-  await withOCRTimeout(async()=>{
-   await Promise.race([starting,failed]);
-   await Promise.race([worker.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'}),failed]);
-  },22000,'文字识别初始化超时');
+  const starting=window.Tesseract.createWorker('chi_sim+eng',1,{
+   workerPath:root+'worker.min.js',corePath:root+'core',langPath:root+'lang',workerBlobURL:false,
+   // The application also works when a mobile browser blocks IndexedDB.
+   cacheMethod:'none',
+   logger:m=>{
+    if(!active||!ocrBusy)return;
+    if(initializing&&(m.status!==lastStatus||m.progress>lastProgress)){
+     lastStatus=m.status;lastProgress=m.progress??-1;resetIdle();
+    }
+    if(m.status==='recognizing text')updateOCR('正在识别 '+Math.round(m.progress*100)+'%');
+    else if(m.status==='loading language traineddata')updateOCR('正在加载识别字库 '+Math.round(m.progress*100)+'%');
+    else if(/load|initial/.test(m.status))updateOCR('正在准备文字识别');
+   },
+   // v5 leaves createWorker pending for some language/initialization errors.
+   errorHandler:err=>rejectInitialization(Error(String(err)))
+  }).then(w=>{if(!active){disposeOCR(w);return null;}worker=w;return w;});
+  await Promise.race([starting,failed]);
+  resetIdle();
+  await Promise.race([worker.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'}),failed]);
   ocrWorker=worker;return worker;
  }catch(err){active=false;disposeOCR(worker);throw err;}
+ finally{initializing=false;clearTimeout(idleTimer);clearTimeout(hardTimer);}
 }
 async function decodeOCRImage(file){
  if(typeof createImageBitmap==='function'){try{return await createImageBitmap(file);}catch{}}
@@ -89,17 +97,25 @@ async function recognizeBill(file){
   try{return enhanceBillImage(decoded);}finally{decoded.close?.();}
  },8000,'读取图片超时');
  const worker=await getOCRWorker();
+ let first=[];
+ let checkingDates=false;
  try{
   return await withOCRTimeout(async()=>{
    updateOCR('正在识别账单');
    const original=(await worker.recognize(image.raw)).data;
-   const first=parseBillOCR(original,original,image.width,image.height);
+   first=parseBillOCR(original,original,image.width,image.height);
+   checkingDates=true;
    updateOCR('正在核对日期');
    const enhanced=(await worker.recognize(image.enhanced)).data;
    const combined=parseBillOCR(original,enhanced,image.width,image.height);
    return combined.length>=first.length?combined:first;
   },25000,'识别图片超时');
- }catch(err){if(ocrWorker===worker)ocrWorker=null;disposeOCR(worker);throw err;}
+ }catch(err){
+  if(ocrWorker===worker)ocrWorker=null;
+  disposeOCR(worker);
+  if(checkingDates&&first.length)return first;
+  throw err;
+ }
 }
 const previousRecordPage=recordPage;
 recordPage=function(){
