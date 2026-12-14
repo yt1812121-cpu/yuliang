@@ -9,8 +9,29 @@ for(const r of pendingClaims()){const i=days.indexOf(r.expectedDate);if(i>=0)eve
 for(const p of data.plannedIncome){const i=days.indexOf(p.date);if(i>=0)events.push({key:p.id,start:i,end:i,title:/工资/.test(p.title)?'工资':p.title.slice(0,4),plan:p,amount:p.amount,pending:true,future:[]});}
 // Give spanning receipts stable lanes, collapsing a busy date into +N.
 events.sort((a,b)=>(b.end-b.start)-(a.end-a.start)||a.start-b.start);const lanes=[[],[],[]],hidden=Array(7).fill(0);for(const e of events){const lane=lanes.findIndex(list=>list.every(x=>e.end<x.start||e.start>x.end));if(lane<0)for(let i=e.start;i<=e.end;i++)hidden[i]++;else{e.lane=lane;lanes[lane].push(e);}}return {events:lanes.flat(),hidden};};
+function calendarDailyTotals(days){
+ const totals=new Map(days.map(d=>[d,{expense:0,income:0}]));
+ for(const t of data.transactions){
+  if(t.externalPayment||t.type!=='income'&&t.type!=='expense')continue;
+  for(const a of calendarAllocations(t)){
+   const row=totals.get(a.date);if(row&&Number.isSafeInteger(a.amount)&&a.amount>0)row[t.type]+=a.amount;
+  }
+ }
+ return totals;
+}
+function compactCalendarMoney(cents){return (cents/100).toFixed(2).replace(/0+$/,'').replace(/\.$/,'');}
+function calendarTotalsLabel(totals){
+ const {expense,income}=totals;
+ return (expense?'，支出 '+compactCalendarMoney(expense)+' 元':'')+(income?'，收入 '+compactCalendarMoney(income)+' 元':'');
+}
+function calendarTotalsRow(days,totals){
+ return `<div class="month-day-totals" aria-hidden="true">${days.map(d=>{
+  const {expense,income}=totals.get(d);
+  return `<span>${expense?`<b>−${compactCalendarMoney(expense)}</b>`:''}${income?`<b class="month-income">+${compactCalendarMoney(income)}</b>`:''}</span>`;
+ }).join('')}</div>`;
+}
 function calendarEvent(e){const n=e.end-e.start+1,allFuture=e.future.length===n,partial=e.future.length>0&&!allFuture;const c=e.t?categoryPalette(e.t.category,e.t.type):{color:'#d75f91',bg:'#f7e9ef'};const action=e.t?`detail('${e.t.id}')`:e.claim?`receivableDetail('${e.claim.id}')`:`confirmIncome('${e.plan.id}')`;const amount=money(e.amount).replace(/,/g,'').replace(/\.00$/,'').replace(/(\.\d)0$/,'$1');return `<button class="month-receipt ${n>1?'spanning':''} ${e.pending?'state-pending':allFuture?'state-future':''}" style="--receipt-color:${c.color};--receipt-fill:${c.bg};grid-column:${e.start+1}/span ${n};grid-row:${e.lane+1}" onclick="${action}" aria-label="${esc(e.title)}，${e.pending?'待到账，':allFuture?'未来使用，':''}¥${money(e.amount)}">${partial?`<span class="future-piece" style="left:${(n-e.future.length)/n*100}%;width:${e.future.length/n*100}%"></span>`:''}<span class="receipt-name">${esc(e.title)}</span><span class="receipt-money">${amount}</span></button>`;}
-calendarPage=function(){const [y,m]=calMonth.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)),offset=(first.getUTCDay()+6)%7;const count=new Date(Date.UTC(y,m,0)).getUTCDate(),weeks=Math.ceil((count+offset)/7);let html='';for(let w=0;w<weeks;w++){const days=Array.from({length:7},(_,i)=>{const d=new Date(Date.UTC(y,m-1,1-offset+w*7+i));return d.toISOString().slice(0,10);});const packed=monthEvents(days),laneCount=packed.events.length?Math.max(...packed.events.map(e=>e.lane))+1:0;html+=`<div class="month-week"><div class="month-dates">${days.map(d=>`<button class="month-date ${d===TODAY?'today':''} ${d===selectedDate?'chosen':''} ${d.startsWith(calMonth)?'':'outside'}" aria-label="${fmtDate(d)}" onclick="selectDate('${d}')"><span>${Number(d.slice(8))}</span></button>`).join('')}</div><div class="month-items" style="--lane-count:${Math.max(2,laneCount)}">${packed.events.map(calendarEvent).join('')}</div>${packed.hidden.some(Boolean)?`<div class="month-more">${packed.hidden.map((n,i)=>`<span>${n?`<button onclick="selectDate('${days[i]}')" aria-label="${fmtDate(days[i])}，还有${n}笔">+${n}笔</button>`:''}</span>`).join('')}</div>`:''}</div>`;}
+calendarPage=function(){const [y,m]=calMonth.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)),offset=(first.getUTCDay()+6)%7;const count=new Date(Date.UTC(y,m,0)).getUTCDate(),weeks=Math.ceil((count+offset)/7);let html='';for(let w=0;w<weeks;w++){const days=Array.from({length:7},(_,i)=>{const d=new Date(Date.UTC(y,m-1,1-offset+w*7+i));return d.toISOString().slice(0,10);});const totals=calendarDailyTotals(days),packed=monthEvents(days),laneCount=packed.events.length?Math.max(...packed.events.map(e=>e.lane))+1:0;html+=`<div class="month-week"><div class="month-dates">${days.map(d=>`<button class="month-date ${d===TODAY?'today':''} ${d===selectedDate?'chosen':''} ${d.startsWith(calMonth)?'':'outside'}" aria-label="${fmtDate(d)}${calendarTotalsLabel(totals.get(d))}" onclick="selectDate('${d}')"><span>${Number(d.slice(8))}</span></button>`).join('')}</div>${calendarTotalsRow(days,totals)}<div class="month-items" style="--lane-count:${Math.max(2,laneCount)}">${packed.events.map(calendarEvent).join('')}</div>${packed.hidden.some(Boolean)?`<div class="month-more">${packed.hidden.map((n,i)=>`<span>${n?`<button onclick="selectDate('${days[i]}')" aria-label="${fmtDate(days[i])}，还有${n}笔">+${n}笔</button>`:''}</span>`).join('')}</div>`:''}</div>`;}
 return `<div class="month-title"><h1>${y}年${m}月</h1><div><button onclick="shiftMonth(-1)" aria-label="上个月">${icon('left',17)}</button><button onclick="shiftMonth(1)" aria-label="下个月">${icon('chevron',17)}</button></div></div><div class="calendar-mode"><button class="${calMode==='use'?'active':''}" onclick="setCalMode('use')">使用日</button><button class="${calMode==='pay'?'active':''}" onclick="setCalMode('pay')">付款日</button></div><section class="month-view" aria-label="月历账单"><div class="month-weekday">${['一','二','三','四','五','六','日'].map(d=>`<span>${d}</span>`).join('')}</div>${html}</section>`;};
 const baseHeader=header;
 header=function(){if(page==='calendar'){$('#header').innerHTML='';$('#header').classList.add('calendar-header');}else{$('#header').classList.remove('calendar-header');baseHeader();}};

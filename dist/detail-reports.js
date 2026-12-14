@@ -30,7 +30,7 @@ function billEditor(t){
  registerBillCategory(t);const tree=t.type==='income'?incomeTree:expenseTree,parts=categoryParts(t),main=parts.main,sub=parts.sub,children=tree[main]||[];
  const related=data.receivables.filter(r=>r.sourceId===t.id||r.incomeId===t.id);
  return `<article class="bill-editor"><div class="bill-topline"><div class="bill-types">${[['expense','支出'],['income','收入']].map(([type,label])=>`<button aria-pressed="${t.type===type}" class="${t.type===type?'active':''}" onclick="billChooseType('${type}')">${label}</button>`).join('')}</div><input aria-label="账单日期" type="date" max="${TODAY}" value="${t.date}" onchange="drafts[0].date=this.value"></div>
- <label class="bill-amount"><span>¥</span><input aria-label="账单金额" inputmode="decimal" type="number" min="${t.externalPayment?0:0.01}" step="0.01" value="${t.amount/100}" onchange="draftAmount(0,this.value)"></label>
+ <label class="bill-amount"><span>¥</span>${amountInput(t,0,'账单金额',true)}</label>
  <section class="bill-category"><h2>主分类${Object.keys(tree).length>9?`<span>${esc(main)}</span>`:''}</h2><div class="bill-main-options">${Object.keys(tree).map(name=>`<button class="${main===name?'active':''}" aria-pressed="${main===name}" onclick="billChooseMain(${billArgument(name)})">${esc(name)}</button>`).join('')}</div>${billSubsOpen?`<div class="bill-sub-options" aria-label="子分类">${['',...children].map(name=>`<button class="${sub===name?'active':''}" aria-pressed="${sub===name}" onclick="billChooseSub(${billArgument(name)})">${esc(name||'未细分')}</button>`).join('')}</div>`:`<button class="bill-current-sub" onclick="billSubsOpen=true;render()" aria-label="展开子分类">${esc(sub||'未细分')}</button>`}</section>
  <label class="bill-memo">备注<textarea aria-label="账单备注" rows="2" oninput="drafts[0].note=this.value">${esc(billMemo(t))}</textarea></label>
  <details class="bill-more" ${billMoreOpen?'open':''} ontoggle="billMoreOpen=this.open"><summary><span>更多</span><small>${t.pool==='free'?'自由':'日常'} · ${esc(t.account||'未设置账户')}</small></summary>
@@ -88,3 +88,7 @@ selectRing=function(type,key){const same=ringSelection?.type===type&&ringSelecti
 render();
 
 function ringKeydown(event,type,key){if(event.key!=='Enter'&&event.key!==' '&&event.key!=='Spacebar')return;event.preventDefault();if(!event.repeat)selectRing(type,key);}
+
+const overviewHome=home;home=function(pool=homePool){return overviewHome(pool).replace('</div><div class="home-numbers">','<button class="textbutton" style="margin-left:auto" onclick="overviewMore()">更多</button></div><div class="home-numbers">');};
+
+render();
