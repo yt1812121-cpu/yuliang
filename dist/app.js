@@ -23,7 +23,14 @@ const categoryColors={
   '收入':{color:'#387e67',bg:'#eaf5ef'}
 };
 const categoryGroup=c=>c==='咖啡饮品'?'餐饮':Object.hasOwn(categoryColors,c)?c:'其他';
-const categoryPalette=(category,type='expense')=>categoryColors[type==='income'?'收入':categoryGroup(category)];
+const roseFixed={'餐饮':'#D55A89','交通':'#F2B5C8','住房':'#9B487F','购物':'#E58A99','文娱运动':'#B879AC','其他':'#D9D4DB','工资':'#D55A89','额外收入':'#9B487F','通讯':'#DA9CBF'};
+function roseHash(s){return [...s].reduce((h,c)=>(Math.imul(h,31)+c.codePointAt(0))>>>0,7);}
+function roseColor(key){if(key==='其他'||key.startsWith('其他 / '))return '#D9D4DB';if(Object.hasOwn(roseFixed,key))return roseFixed[key];const h=roseHash(key);return `hsl(${310+h%41} ${40+h%18}% ${h%2?72+h%12:39+h%19}%)`;}
+function categoryPalette(category,type='expense'){
+ if(type==='income')return categoryColors['收入'];
+ const color=roseColor(categoryParts({category,type}).main);
+ return {color,bg:color};
+}
 const categoryVars=t=>{const c=categoryPalette(t.category,t.type);return `--category-color:${c.color};--category-bg:${c.bg}`;};
 function seed(){return {budget:0,opening:0,freeOpening:0,transactions:[],plannedIncome:[],receivables:[]};}
 let data;try{data=JSON.parse(localStorage.getItem(KEY))||seed();if(!Array.isArray(data.transactions))data=seed();}catch{data=seed();}

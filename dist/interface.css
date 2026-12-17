@@ -18,3 +18,5 @@ html,body{width:100%;min-width:0}.app{width:100%;min-width:0}main,header,.pagehe
 .draft-total{flex:0 0 auto;max-width:44%;overflow:hidden;text-overflow:ellipsis}.draft-edit>svg{flex-shrink:0}.sheethead h2,.details-amount h3{min-width:0;overflow-wrap:anywhere}.sheethead>button{flex-shrink:0}
 
 .month-day-totals{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:1px 0 5px}.month-day-totals>span{display:flex;justify-content:center;align-content:center;flex-wrap:wrap;column-gap:3px;min-width:0;text-align:center;overflow-wrap:anywhere;line-height:1.15}.month-day-totals b{font-size:clamp(9px,2.55vw,11px);font-weight:550;color:#605761;font-variant-numeric:tabular-nums;min-width:0}.month-day-totals .month-income{color:#36734f}
+
+.month-receipt.receipt-expense:not(.state-future){box-shadow:inset 2px 0 var(--receipt-color);padding-left:4px}
