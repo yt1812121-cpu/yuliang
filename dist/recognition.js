@@ -155,4 +155,3 @@ recordFiles=function(files,retrying=false){
  }).catch(()=>{ocrBusy=false;attachmentNotice='图片识别失败，请重试';render();});return recordLoadQueue;
 };
 const guardedSaveDrafts=saveDrafts;saveDrafts=function(){if(ocrBusy)return toast('请等待图片识别完成');guardedSaveDrafts();};
-render();

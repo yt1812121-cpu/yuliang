@@ -18,3 +18,14 @@
 /* Pointer focus is quiet; keyboard focus remains visible. */
 .ring-sector{outline:none}.ring-sector:focus:not(:focus-visible){outline:none}.ring-sector:focus-visible{outline:2px solid #853658;outline-offset:4px}
 .datehead{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}.datehead>span:first-child{flex:0 0 auto;white-space:nowrap}.datehead>span:last-child{flex:0 1 auto;min-width:0;text-align:right;overflow-wrap:anywhere;margin-left:auto;line-height:1.6}
+
+.bill-memo input{
+ display:block;width:100%;min-width:0;padding:10px 0;border:0;background:transparent;
+ font:inherit;color:inherit;
+}
+.swipe-bill{position:relative;overflow:hidden;touch-action:pan-y}
+.swipe-bill > .row{position:relative;background:var(--paper,#fff);transition:transform .16s ease;touch-action:pan-y}
+.swipe-bill.swipe-open > .row{transform:translateX(64px)}
+.swipe-delete{position:absolute;inset:0 auto 0 0;width:64px;border:0;background:#a92f5f;color:white}
+.swipe-delete[aria-hidden="true"]{visibility:hidden}
+@media(prefers-reduced-motion:reduce){.swipe-bill > .row{transition:none}}

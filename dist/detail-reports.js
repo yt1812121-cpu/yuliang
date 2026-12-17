@@ -1,14 +1,16 @@
 'use strict';
 // Local editor and report presentation. Accounting helpers and the storage key stay unchanged.
-let billMoreOpen=false,billSubsOpen=false;
+let billMoreOpen=false;
+const expandedBillCategories=new WeakSet();
+const memoCategoryBaseline=new WeakMap();
 const priorDetailRecordPage=recordPage,priorDetailHeader=header,priorDetailRender=render;
 const billArgument=value=>esc(JSON.stringify(value));
-const billMemo=t=>typeof t.note==='string'?t.note:typeof t.remark==='string'?t.remark:t.title||'';
+const billMemo=t=>typeof t.note==='string'?t.note:typeof t.remark==='string'?t.remark:'';
 function billOptions(values,value){return [...new Set(values)].map(v=>`<option ${v===value?'selected':''}>${esc(v)}</option>`).join('');}
 detail=function(id){
  if(!data.transactions.some(t=>t.id===id))return;
  if(page==='record'&&recordEditing===id){closeSheet();render();return;}
- billMoreOpen=false;billSubsOpen=false;openRecord(id);
+ billMoreOpen=false;openRecord(id);
 };
 header=function(){
  if(page!=='record'||!recordEditing)return priorDetailHeader();
@@ -17,9 +19,52 @@ header=function(){
 };
 render=function(){priorDetailRender();document.querySelector('.app').classList.toggle('detail-editor-mode',page==='record'&&!!recordEditing);};
 recordPage=function(){return recordEditing?billEditor(drafts[0]):priorDetailRecordPage();};
-function billChooseMain(main){const t=drafts[0];if(t.category!==main){t.category=main;t.subcategory='';t.categoryExplicit=true;}billSubsOpen=true;render();}
-function billChooseSub(sub){drafts[0].subcategory=sub;render();}
-function billChooseType(type){if(drafts[0].type===type)return;delete drafts[0].categoryExplicit;billSubsOpen=false;draftType(0,type);}
+function billChooseMain(main,i=0){
+ const t=drafts[i];
+ if(categoryParts(t).main!==main)t.subcategory='';
+ t.category=main;t.categoryExplicit=true;
+ expandBillCategories(i);
+}
+function billChooseSub(sub,i=0){
+ const t=drafts[i];
+ t.category=categoryParts(t).main;t.subcategory=sub;t.categoryExplicit=true;
+ renderDraft(i);
+}
+function expandBillCategories(i){expandedBillCategories.add(drafts[i]);renderDraft(i);}
+function billChooseType(type){
+ if(drafts[0].type===type)return;
+ expandedBillCategories.delete(drafts[0]);draftType(0,type);
+}
+function billCategoryPicker(t,i){
+ registerBillCategory(t);
+ const tree=t.type==='income'?incomeTree:expenseTree,{main,sub}=categoryParts(t);
+ return `<section class="bill-category"><h2>主分类</h2><div class="bill-main-options">${Object.keys(tree).map(name=>`<button class="${main===name?'active':''}" aria-pressed="${main===name}" onclick="billChooseMain(${billArgument(name)},${i})">${esc(name)}</button>`).join('')}</div>${expandedBillCategories.has(t)?`<div class="bill-sub-options" aria-label="子分类">${['',...(tree[main]||[])].map(name=>`<button class="${sub===name?'active':''}" aria-pressed="${sub===name}" onclick="billChooseSub(${billArgument(name)},${i})">${esc(name||'未细分')}</button>`).join('')}</div>`:`<button class="bill-current-sub" onclick="expandBillCategories(${i})" aria-label="展开子分类">${esc(sub||'未细分')}</button>`}</section>`;
+}
+function setBillTitle(i,value){
+ const t=drafts[i];t.title=value.trim();t.titleSource='manual';
+}
+function setBillMemo(i,value,input=null){
+ const t=drafts[i];t.note=value;
+ if(t.titleSource==='natural-note'){
+  const candidate=parseNatural(value)?.title?.trim();
+  if(candidate && /[\p{L}]/u.test(candidate)){
+   t.title=candidate;
+   const titleInput=$('#main [aria-label="账单名称"]');
+   if(titleInput)titleInput.value=candidate;
+  }
+ }
+ if(!input || t.categoryExplicit)return;
+ const proposal=strongNaturalCategory(value,t.type);
+ if(!memoCategoryBaseline.has(t)){
+  if(!proposal)return;
+  memoCategoryBaseline.set(t,{category:t.category,subcategory:t.subcategory});
+ }
+ const next=proposal||memoCategoryBaseline.get(t);
+ if(next.category===t.category&&next.subcategory===t.subcategory)return;
+ Object.assign(t,next);
+ const picker=input.closest('.form-panel')?.querySelector('.bill-category');
+ if(picker)picker.outerHTML=billCategoryPicker(t,i);
+}
 function billAllocations(t){
  if(!t.allocations?.length)return '付款当日';
  if(isMonthlyRent(t)){const totals=new Map();t.allocations.forEach(a=>totals.set(a.date.slice(0,7),(totals.get(a.date.slice(0,7))||0)+a.amount));return [...totals].sort(([a],[b])=>a.localeCompare(b)).map(([date,amount])=>`<span>${esc(date)}<b>¥${money(amount)}</b></span>`).join('');}
@@ -27,14 +72,13 @@ function billAllocations(t){
 }
 function billEditor(t){
  if(!t)return '<div class="empty">账单不存在</div>';
- registerBillCategory(t);const tree=t.type==='income'?incomeTree:expenseTree,parts=categoryParts(t),main=parts.main,sub=parts.sub,children=tree[main]||[];
  const related=data.receivables.filter(r=>r.sourceId===t.id||r.incomeId===t.id);
  return `<article class="bill-editor"><div class="bill-topline"><div class="bill-types">${[['expense','支出'],['income','收入']].map(([type,label])=>`<button aria-pressed="${t.type===type}" class="${t.type===type?'active':''}" onclick="billChooseType('${type}')">${label}</button>`).join('')}</div><input aria-label="账单日期" type="date" max="${TODAY}" value="${t.date}" onchange="drafts[0].date=this.value"></div>
  <label class="bill-amount"><span>¥</span>${amountInput(t,0,'账单金额',true)}</label>
- <section class="bill-category"><h2>主分类${Object.keys(tree).length>9?`<span>${esc(main)}</span>`:''}</h2><div class="bill-main-options">${Object.keys(tree).map(name=>`<button class="${main===name?'active':''}" aria-pressed="${main===name}" onclick="billChooseMain(${billArgument(name)})">${esc(name)}</button>`).join('')}</div>${billSubsOpen?`<div class="bill-sub-options" aria-label="子分类">${['',...children].map(name=>`<button class="${sub===name?'active':''}" aria-pressed="${sub===name}" onclick="billChooseSub(${billArgument(name)})">${esc(name||'未细分')}</button>`).join('')}</div>`:`<button class="bill-current-sub" onclick="billSubsOpen=true;render()" aria-label="展开子分类">${esc(sub||'未细分')}</button>`}</section>
- <label class="bill-memo">备注<textarea aria-label="账单备注" rows="2" oninput="drafts[0].note=this.value">${esc(billMemo(t))}</textarea></label>
+ ${billCategoryPicker(t,0)}
+ <label class="bill-memo">名称<input aria-label="账单名称" value="${esc(t.title)}" oninput="setBillTitle(0,this.value)"></label>
+ <label class="bill-memo">备注<textarea aria-label="账单备注" rows="2" oninput="setBillMemo(0,this.value)">${esc(billMemo(t))}</textarea></label>
  <details class="bill-more" ${billMoreOpen?'open':''} ontoggle="billMoreOpen=this.open"><summary><span>更多</span><small>${t.pool==='free'?'自由':'日常'} · ${esc(t.account||'未设置账户')}</small></summary>
- <label class="record-field"><span>名称</span><input aria-label="账单名称" value="${esc(t.title)}" onchange="drafts[0].title=this.value.trim()"></label>
  <label class="record-field"><span>${t.type==='income'?'收入去向':'预算归属'}</span><select aria-label="预算归属" onchange="drafts[0].pool=this.value"><option value="daily" ${t.pool==='daily'?'selected':''}>日常</option><option value="free" ${t.pool==='free'?'selected':''}>自由</option></select></label>
  <label class="record-field"><span>账户</span><select aria-label="账户" onchange="drafts[0].account=this.value">${billOptions(['微信','支付宝','银行卡','现金',t.account||'微信'],t.account)}</select></label>
  <label class="record-field"><span>标签</span><input aria-label="标签" value="${esc((t.tags||[]).join('，'))}" onchange="drafts[0].tags=this.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)"></label>
@@ -72,7 +116,6 @@ statsPage=function(){
  const list=categoryReportTransactions(),groups=reportGroups(reportKind),total=groups.reduce((s,g)=>s+g.amount,0),tags=[...new Set(data.transactions.flatMap(t=>t.tags||[]))],daily=list.filter(t=>t.pool!=='free').reduce((s,t)=>s+t.amount,0),free=list.filter(t=>t.pool==='free').reduce((s,t)=>s+t.amount,0);
  return `<section class="category-report"><div class="report-top"><button onclick="go('home')">返回</button><h1>收支统计</h1><span></span></div><div class="report-period">${[['week','周'],['month','月'],['year','年'],['all','总']].map(([period,name])=>`<button class="${reportPeriod===period?'active':''}" onclick="reportUpdate('period','${period}')">${name}</button>`).join('')}</div><div class="report-date"><b>${reportRange().label}</b>${reportPeriod!=='all'?'<div><button onclick="shiftReport(-1)">上期</button><button onclick="shiftReport(1)">下期</button></div>':''}</div><div class="report-controls"><div>${[['expense','支出'],['income','收入']].map(([kind,name])=>`<button class="${reportKind===kind?'active':''}" onclick="reportUpdate('kind','${kind}')">${name}</button>`).join('')}</div><div>${[['main','主分类'],['sub','子分类']].map(([level,name])=>`<button class="${reportLevel===level?'active':''}" onclick="reportUpdate('level','${level}')">${name}</button>`).join('')}</div></div><div class="report-filters">${reportKind==='expense'?`<select aria-label="预算筛选" onchange="reportUpdate('pool',this.value)">${[['all','全部'],['daily','日常'],['free','自由']].map(([pool,name])=>`<option value="${pool}" ${reportPool===pool?'selected':''}>${name}</option>`).join('')}</select>`:`<div class="income-destinations"><span>日常 <b>¥${money(daily)}</b></span><span>自由 <b>¥${money(free)}</b></span></div>`}<select aria-label="标签账本筛选" onchange="reportUpdate('tag',this.value)"><option value="">全部标签</option>${tags.map(tag=>`<option ${tag===reportTag?'selected':''}>${esc(tag)}</option>`).join('')}</select></div>${reportFocus?`<button class="report-breadcrumb" onclick="focusReport('')">全部分类 / ${esc(reportFocus)}</button>`:''}${categoryRing(groups)}<div class="category-stat-list">${groups.map(group=>`<button class="category-stat-row" onclick="${reportLevel==='main'&&!reportFocus?`focusReport(${billArgument(group.main)})`:`reportBills(${billArgument(group.key)})`}"><span class="category-stat-identity"><span class="category-stat-name">${esc(reportLevel==='sub'&&!reportFocus?group.main+' / '+group.name:group.name)}</span><small>${group.count}笔</small></span><em>${ringPercent(group.amount,total)}</em><strong>¥${money(group.amount)}</strong><span class="category-stat-track"><i style="background:${group.color};opacity:${group.opacity};width:${total?group.amount/total*100:0}%"></i></span></button>`).join('')||'<div class="empty">暂无记录</div>'}</div></section>`;
 };
-render();
 
 // Presentation only: stable category colors, compact home strip and ring selection.
 const roseFixed={'餐饮':'#D55A89','交通':'#F2B5C8','住房':'#9B487F','购物':'#E58A99','文娱运动':'#B879AC','其他':'#D9D4DB','工资':'#D55A89','额外收入':'#9B487F','通讯':'#DA9CBF'};
@@ -85,10 +128,57 @@ const roseRing=categoryRing;categoryRing=function(groups){let i=0;return roseRin
 const roseStats=statsPage;statsPage=function(){return roseStats().replace(/class="category-stat-row"/g,()=>{const g=reportGroups(reportKind)[roseRowIndex++];return `class="category-stat-row${ringSelection?.type===reportKind&&ringSelection.key===g.key?' is-selected':''}" data-category-key="${esc(g.key)}"`;});};
 let roseRowIndex=0;const roseStatsImpl=statsPage;statsPage=function(){roseRowIndex=0;return roseStatsImpl();};
 selectRing=function(type,key){const same=ringSelection?.type===type&&ringSelection.key===key;ringSelection=same?null:{type,...reportGroups(type).find(g=>g.key===key)};reportKind=type;const groups=reportGroups(type),total=groups.reduce((s,g)=>s+g.amount,0);let angle=-90;document.querySelectorAll('[data-ring-key]').forEach((el,i)=>{const g=groups[i],span=g.amount/total*360,mid=(angle+span/2)*Math.PI/180;angle+=span;const active=ringSelection?.key===g.key;el.classList.toggle('is-selected',active);el.setAttribute('aria-pressed',String(active));el.style.transform=active?`translate(${Math.cos(mid)*4}px,${Math.sin(mid)*4}px)`:'translate(0px,0px)';el.style.stroke=g.color;el.style.strokeWidth=el.tagName.toLowerCase()==='circle'?(active?'40':'36'):(active?'4':'0');});const center=document.querySelector('.category-ring-center');if(center)center.innerHTML=categoryRing(groups).match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/)[1];document.querySelectorAll('[data-category-key]').forEach(el=>el.classList.toggle('is-selected',el.dataset.categoryKey===ringSelection?.key));};
-render();
 
 function ringKeydown(event,type,key){if(event.key!=='Enter'&&event.key!==' '&&event.key!=='Spacebar')return;event.preventDefault();if(!event.repeat)selectRing(type,key);}
 
 const overviewHome=home;home=function(pool=homePool){return overviewHome(pool).replace('</div><div class="home-numbers">','<button class="textbutton" style="margin-left:auto" onclick="overviewMore()">更多</button></div><div class="home-numbers">');};
 
-render();
+
+function swipeBillRow(t){
+ return `<div class="swipe-bill"><button class="swipe-delete" tabindex="-1" aria-hidden="true" onclick="confirmSwipeDelete(${billArgument(t.id)})">删除</button>${row(t)}</div>`;
+}
+function confirmSwipeDelete(id){
+ if(!$('#overlay').hidden)return;
+ sheet('删除账单','<p>删除后，这笔账单和相关分摊会一起移除。</p>'
+  +`<button class="primary" onclick="deleteEntry(${billArgument(id)})">确认删除</button>`
+  +'<button class="secondary" onclick="closeSheet()">保留账单</button>');
+}
+function revealSwipeBill(row,open){
+ row.classList.toggle('swipe-open',open);
+ const button=row.querySelector('.swipe-delete');
+ button.tabIndex=open?0:-1;
+ button.setAttribute('aria-hidden',String(!open));
+}
+let billSwipe=null,swipeClick=null;
+document.addEventListener('pointerdown',event=>{
+ const row=event.target.closest('.swipe-bill');
+ const open=document.querySelector('.swipe-bill.swipe-open');
+ if(open&&open!==row)revealSwipeBill(open,false);
+ swipeClick=null;
+ if(!row||event.pointerType==='mouse'||!event.isPrimary)return;
+ billSwipe={id:event.pointerId,row,x:event.clientX,y:event.clientY,deleteButton:event.target.closest('.swipe-delete')};
+});
+document.addEventListener('pointercancel',event=>{
+ if(billSwipe?.id===event.pointerId)billSwipe=null;
+});
+document.addEventListener('pointerup',event=>{
+ const gesture=billSwipe;
+ if(gesture?.id!==event.pointerId)return;
+ billSwipe=null;
+ const x=event.clientX-gesture.x,y=event.clientY-gesture.y;
+ if(gesture.deleteButton){
+  if(Math.hypot(x,y)<12&&event.target===gesture.deleteButton){
+   gesture.deleteButton.click();
+  }
+  return;
+ }
+ if(Math.abs(x)<36||Math.abs(x)<=Math.abs(y)*1.5)return;
+ revealSwipeBill(gesture.row,x>0);
+ swipeClick=gesture.row;
+});
+document.addEventListener('click',event=>{
+ if(!swipeClick||!swipeClick.contains(event.target)||!event.target.closest('.row'))return;
+ swipeClick=null;
+ event.preventDefault();
+ event.stopPropagation();
+},true);
