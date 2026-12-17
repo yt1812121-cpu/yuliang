@@ -1,9 +1,9 @@
 'use strict';
 let ocrWorker=null,ocrBusy=false,ocrStatus='',recordLoadQueue=Promise.resolve();
 function updateOCR(status){ocrStatus=status;const el=document.querySelector('#ocrProgress');if(el)el.textContent=status;}
-let retryImage=null,ocrRecordSession=0;
+let retryImage=null,ocrRecordSession=0,ocrRefunds=[];
 const originalOCROpenRecord=openRecord;
-openRecord=function(...args){ocrRecordSession++;retryImage=null;return originalOCROpenRecord(...args);};
+openRecord=function(...args){ocrRecordSession++;retryImage=null;ocrRefunds=[];return originalOCROpenRecord(...args);};
 function withOCRTimeout(operation,ms,message){
  let timer;
  const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms);});
@@ -74,8 +74,58 @@ function applyOCRHint(i){
  [t.category,t.subcategory]=hint;t.categoryExplicit=true;renderDraft(i);
 }
 function guessBillCategory(title,type){const t={...freshDraft(),title,type,category:type==='income'?'其他收入':'其他',subcategory:''};if(type==='income'){const p=categoryParts({...t,category:''});t.category=p.main;t.subcategory=p.sub;return t;}if(/红包|礼金/.test(title)){t.subcategory='红包礼金';return t;}const rules=[['餐饮','零食水果',/CITYBOX|[魔摩][盒合]|零食|便利[柜櫃]/i],['购物','',/淘[宝寶]|天[猫貓]/],['交通','公交地铁',/地[铁鐵]|公交|[轨軌]道交通|乘[车車][码碼]/],['交通','火车高铁',/铁路|高铁|火车/],['交通','打车',/滴滴|打车|出租车/],['餐饮','咖啡奶茶',/瑞幸|星巴克|咖啡|奶茶|拿铁/],['餐饮','正餐',/餐厅|饭店|拉面|午餐|晚餐/],['住房','房租物业',/房租|物业/]];const r=rules.find(([, ,re])=>re.test(title));if(r){t.category=r[0];t.subcategory=r[1];}return t;}
-function parseBillOCR(original,enhanced,width,height){const words=ocrWords(original),enhancedWords=ocrWords(enhanced),allText=normalizeOCR(original.text+'\n'+enhanced.text),year=Number(allText.match(/(20\d{2})\s*[\/年.-]\s*\d{1,2}/)?.[1]||TODAY.slice(0,4));const rightLines=groupOCRLines(words.filter(w=>w.bbox.x0>width*.76));let anchors=rightLines.map(line=>{const text=normalizeOCR(line.text).replace(/\s/g,'');const m=text.match(/^([+-])(?:[¥￥])?(\d{1,7}[.,]\d{2})$/);return m?{y:line.cy,amount:Math.round(Number(m[2].replace(',','.'))*100),type:m[1]==='+'?'income':'expense'}:null;}).filter(Boolean);if(!anchors.length){anchors=groupOCRLines(enhancedWords.filter(w=>w.bbox.x0>width*.76)).map(line=>{const m=normalizeOCR(line.text).replace(/\s/g,'').match(/^([+-])(?:[¥￥])?(\d{1,7}[.,]\d{2})$/);return m?{y:line.cy,amount:Math.round(Number(m[2].replace(',','.'))*100),type:m[1]==='+'?'income':'expense'}:null;}).filter(Boolean);}
-const dates=groupOCRLines(enhancedWords).map(line=>{const m=line.text.match(/(?:\b|^)(\d{1,2})\s*[\/-]\s*(\d{1,2})\s+(\d{1,2})\s*[:：]\s*(\d{2})/);if(!m)return null;const date=`${year}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`;const parsedDate=new Date(date+'T12:00:00Z');if(!Number.isFinite(parsedDate.getTime())||parsedDate.toISOString().slice(0,10)!==date)return null;return {y:line.cy,date,time:m[3].padStart(2,'0')+':'+m[4]};}).filter(Boolean);const nameWords=words.filter(w=>w.bbox.x0>width*.15&&w.bbox.x1<width*.82),names=groupOCRLines(nameWords);const result=[];for(const anchor of anchors){const date=dates.filter(d=>d.y>anchor.y+height*.008&&d.y<anchor.y+Math.min(150,height*.08)).sort((a,b)=>a.y-b.y)[0];if(!date)continue;const nearest=names.filter(n=>Math.abs(n.cy-anchor.y)<height*.023&&!/支出.*收入|筛选交易|查找交易/.test(n.text)).sort((a,b)=>Math.abs(a.cy-anchor.y)-Math.abs(b.cy-anchor.y))[0];let title=nearest?.text.replace(/(?<=[\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu,'').replace(/\s*([()（）…])/g,'$1').trim();if(title&&/^[@◎●©®]*(?:[魔摩][盒合])?CITYBOX$/i.test(title.replace(/\s/g,'')))title='魔盒CITYBOX';if(!title||!/[\p{L}]/u.test(title))continue;const t=guessBillCategory(title,anchor.type);Object.assign(t,{amount:anchor.amount,date:date.date,sourceTime:date.time,account:'微信',pool:'daily',ocrReview:true});result.push(t);}return reconcileOCRDates(result);}
+function billOCRDate(line,headers){
+ const match=line.text.match(/^(?:(20\d{2})\s*[年/-]\s*)?(\d{1,2})\s*([月/-])\s*(\d{1,2})\s*(日)?\s*(\d{1,2})\s*:\s*(\d{2})$/);
+ if(!match)return null;
+ const [,explicit,month,separator,day,suffix,hour,minute]=match;
+ if((separator==='月'&&!suffix)||Number(hour)>23||Number(minute)>59)return null;
+ const header=headers.find(h=>h.cy<line.cy&&h.month===Number(month));
+ const year=explicit||header?.year||TODAY.slice(0,4);
+ const date=`${year}-${month.padStart(2,'0')}-${day.padStart(2,'0')}`;
+ const parsed=new Date(date+'T12:00:00Z');
+ if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date)return null;
+ return {y:line.cy,date,time:hour.padStart(2,'0')+':'+minute,source:line.text};
+}
+function parseBillOCR(original,enhanced,width,height){
+ const originalWords=ocrWords(original),enhancedWords=ocrWords(enhanced);
+ const texts=words=>groupOCRLines(words.filter(w=>w.bbox&&w.bbox.x1<width*.78));
+ const originalLines=texts(originalWords),enhancedLines=texts(enhancedWords);
+ const headers=[...originalLines,...enhancedLines].flatMap(line=>{
+  const m=line.text.match(/^(20\d{2})\s*[年/.-]\s*(\d{1,2})\s*月?\s*(?:[⌄∨▼])?$/);
+  return m&&+m[2]>=1&&+m[2]<=12?[{cy:line.cy,year:m[1],month:+m[2]}]:[];
+ }).sort((a,b)=>b.cy-a.cy);
+ const dates=[...enhancedLines,...originalLines].map(line=>billOCRDate(line,headers)).filter(Boolean);
+ const anchorsFrom=words=>groupOCRLines(words.filter(w=>w.bbox&&w.bbox.x0>width*.68)).flatMap(line=>{
+  const m=line.text.replace(/\s/g,'').match(/^([+-])(?:¥)?(\d{1,7}[.,]\d{2})$/);
+  return m?[{y:line.cy,amount:Math.round(Number(m[2].replace(',','.'))*100),type:m[1]==='+'?'income':'expense'}]:[];
+ });
+ const anchors=anchorsFrom(originalWords);
+ const originals=anchors.slice();
+ for(const anchor of anchorsFrom(enhancedWords)){
+  if(!originals.some(row=>Math.abs(row.y-anchor.y)<height*.012))anchors.push(anchor);
+ }
+ anchors.sort((a,b)=>a.y-b.y);
+ const nameLines=words=>texts(words.filter(w=>w.bbox&&w.bbox.x0>width*.07));
+ const names=[...nameLines(originalWords),...nameLines(enhancedWords)];
+ const result=[];
+ for(const [index,anchor] of anchors.entries()){
+  const next=anchors[index+1]?.y??Infinity;
+  const date=dates.filter(d=>d.y>anchor.y+height*.008&&d.y<next-height*.008&&d.y<anchor.y+Math.min(150,height*.11)).sort((a,b)=>a.y-b.y)[0];
+  if(!date)continue;
+  const nearby=names.filter(line=>Math.abs(line.cy-anchor.y)<height*.023).sort((a,b)=>Math.abs(a.cy-anchor.y)-Math.abs(b.cy-anchor.y));
+  const nearest=nearby[0];
+  let title=nearest?.text.replace(/(?<=[\p{Script=Han}])\s+(?=[\p{Script=Han}])/gu,'').replace(/\s*([()（）…])/g,'$1').trim();
+  if(!title||!/[\p{L}]/u.test(title)||/余额|支出.*收入|筛选交易|查找交易/.test(title))continue;
+  if(/^已(?:全额)?退款$/.test(title))continue;
+  if(/^[@◎●©®]*(?:[魔摩][盒合])?CITYBOX$/i.test(title.replace(/\s/g,'')))title='魔盒CITYBOX';
+  const refund=names.some(line=>line.cy>=anchor.y-height*.018&&line.cy<Math.min(next-height*.018,date.y+height*.025)&&/退款|退回|冲正/.test(line.text.replace(/\s/g,'')));
+  const t=guessBillCategory(title,anchor.type);
+  Object.assign(t,{amount:anchor.amount,date:date.date,sourceTime:date.time,sourceDateText:date.source,account:'微信',pool:'daily',ocrReview:true});
+  if(refund)t.ocrRefundPending=true;
+  result.push(t);
+ }
+ return reconcileOCRDates(result);
+}
 function reconcileOCRDates(rows){
  // On a newest-first list, an isolated conflicting date between two matching
  // dates may have lost a leading digit. Require matching month/year, a dropped
@@ -90,7 +140,33 @@ function reconcileOCRDates(rows){
  }
  return rows;
 }
-function enhanceBillImage(image){const max=2000,scale=Math.min(1,max/image.width,6000/image.height),canvas=document.createElement('canvas');canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);const raw=canvas.toDataURL('image/png');const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);for(let i=0;i<pixels.data.length;i+=4){const gray=.299*pixels.data[i]+.587*pixels.data[i+1]+.114*pixels.data[i+2];const v=gray<225?0:255;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=v;}ctx.putImageData(pixels,0,0);return {raw,enhanced:canvas.toDataURL('image/png'),width:canvas.width,height:canvas.height};}
+function enhanceBillImage(image){
+ const scale=Math.min(1,2000/image.width,6000/image.height),canvas=document.createElement('canvas');
+ canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.drawImage(image,0,0,canvas.width,canvas.height);
+ const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+ const gray=i=>Math.round(.299*pixels.data[i]+.587*pixels.data[i+1]+.114*pixels.data[i+2]);
+ // A screenshot is mostly background. Detect polarity before thresholding.
+ const samples=[];
+ for(let i=0;i<pixels.data.length;i+=4*97)samples.push(gray(i));
+ samples.sort((a,b)=>a-b);
+ const median=samples[Math.floor(samples.length/2)],dark=median<105;
+ let raw=canvas.toDataURL('image/png');
+ if(dark){
+  for(let i=0;i<pixels.data.length;i+=4){
+   const v=255-gray(i);pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=v;
+  }
+  ctx.putImageData(pixels,0,0);raw=canvas.toDataURL('image/png');
+ }
+ const threshold=dark?Math.min(225,255-median-18):225;
+ for(let i=0;i<pixels.data.length;i+=4){
+  const v=gray(i)<threshold?0:255;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=v;
+ }
+ ctx.putImageData(pixels,0,0);
+ return {raw,enhanced:canvas.toDataURL('image/png'),width:canvas.width,height:canvas.height};
+}
 async function recognizeBill(file){
  const image=await withOCRTimeout(async()=>{
   const decoded=await decodeOCRImage(file);
@@ -120,8 +196,9 @@ async function recognizeBill(file){
 const previousRecordPage=recordPage;
 recordPage=function(){
  const html=previousRecordPage();
+ const refunds=ocrRefunds.map(t=>`<p class="ocr-retry">退款待确认 · ${esc(t.title)} · ${t.type==='income'?'+':'−'}¥${money(t.amount)} · ${esc(t.sourceDateText)}（暂不计入账单）</p>`).join('');
  const retry=retryImage&&!ocrBusy?`<p class="ocr-retry"><button type="button" class="textbutton" onclick="retryBillImage()">重试图片识别</button></p>`:'';
- return `<div id="ocrProgress" class="ocr-progress" role="status" ${ocrBusy?'':'hidden'}>${esc(ocrStatus)}</div>`+html.replace(/onclick="saveDrafts\(\)"/g,`onclick="saveDrafts()" ${ocrBusy?'disabled':''}`).replace('<div class="record-footer">',retry+'<div class="record-footer">');
+ return `<div id="ocrProgress" class="ocr-progress" role="status" ${ocrBusy?'':'hidden'}>${esc(ocrStatus)}</div>`+html.replace(/onclick="saveDrafts\(\)"/g,`onclick="saveDrafts()" ${ocrBusy?'disabled':''}`).replace('<div class="record-footer">',refunds+retry+'<div class="record-footer">');
 };
 function retryBillImage(){if(retryImage&&!ocrBusy)return recordFiles([retryImage],true);}
 const previousRecordFiles=recordFiles;
@@ -136,9 +213,13 @@ recordFiles=function(files,retrying=false){
    if(!retrying)recordSources.push({name:file.name,image:true});
    updateOCR('正在准备图片识别');render();
    try{
-    const parsed=await recognizeBill(file);
+    const recognized=await recognizeBill(file);
     if(session!==ocrRecordSession||page!=='record')continue;
-    if(!parsed.length){
+    ocrRefunds.push(...recognized.filter(t=>t.ocrRefundPending));
+    const parsed=recognized.filter(t=>!t.ocrRefundPending);
+    if(!parsed.length&&recognized.length){
+     attachmentNotice='退款待确认，未生成记账草稿';
+    }else if(!parsed.length){
      attachmentNotice='没有识别到完整账单，可以换一张清晰的截图，或手动填写';
     }else{
      parsed.forEach(t=>{t.sourceName=file.name;t.duplicate=data.transactions.some(x=>x.amount===t.amount&&x.date===t.date&&x.title===t.title);});
