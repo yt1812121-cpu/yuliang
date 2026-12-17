@@ -13,8 +13,8 @@ function spreadsheetNeedsMapping(rows,header,map){
 function spreadsheetCategory(t,main,sub){
  if(main){
   t.category=main;t.subcategory=sub;t.categoryExplicit=true;
-  if(main==='旅行'){
-   t.importedCategory=main;t.tags=['旅行'];
+  if(main==='旅行'||main==='旅游'){
+   t.importedCategory=main;t.tags=[typeof data.travelImportTag==='string'&&data.travelImportTag.trim()?data.travelImportTag:'旅行'];
    t.category=/交通|火车|飞机|车票/.test(sub||'')?'交通':/酒店|住宿/.test(sub||'')?'住房':/美食|餐饮/.test(sub||'')?'餐饮':/门票|景点/.test(sub||'')?'文娱运动':'购物';
   }
  }else if(sub){

@@ -38,7 +38,7 @@ function billChooseType(type){
 function billCategoryPicker(t,i){
  registerBillCategory(t);
  const tree=t.type==='income'?incomeTree:expenseTree,{main,sub}=categoryParts(t);
- return `<section class="bill-category"><h2>主分类</h2><div class="bill-main-options">${Object.keys(tree).map(name=>`<button class="${main===name?'active':''}" aria-pressed="${main===name}" onclick="billChooseMain(${billArgument(name)},${i})">${esc(name)}</button>`).join('')}</div>${expandedBillCategories.has(t)?`<div class="bill-sub-options" aria-label="子分类">${['',...(tree[main]||[])].map(name=>`<button class="${sub===name?'active':''}" aria-pressed="${sub===name}" onclick="billChooseSub(${billArgument(name)},${i})">${esc(name||'未细分')}</button>`).join('')}</div>`:`<button class="bill-current-sub" onclick="expandBillCategories(${i})" aria-label="展开子分类">${esc(sub||'未细分')}</button>`}</section>`;
+ return `<section class="bill-category"><h2>主分类</h2>${billAddOption(i,'main','新增主分类')}<div class="bill-main-options">${Object.keys(tree).map(name=>`<button class="${main===name?'active':''}" aria-pressed="${main===name}" onclick="billChooseMain(${billArgument(name)},${i})">${esc(name)}</button>`).join('')}</div>${expandedBillCategories.has(t)?`<div class="bill-sub-options" aria-label="子分类">${billAddOption(i,'sub','新增子分类')}${['',...(tree[main]||[])].map(name=>`<button class="${sub===name?'active':''}" aria-pressed="${sub===name}" onclick="billChooseSub(${billArgument(name)},${i})">${esc(name||'未细分')}</button>`).join('')}</div>`:`<button class="bill-current-sub" onclick="expandBillCategories(${i})" aria-label="展开子分类">${esc(sub||'未细分')}</button>`}</section>`;
 }
 function setBillTitle(i,value){
  const t=drafts[i];t.title=value.trim();t.titleSource='manual';
@@ -78,10 +78,10 @@ function billEditor(t){
  ${billCategoryPicker(t,0)}
  <label class="bill-memo">名称<input aria-label="账单名称" value="${esc(t.title)}" oninput="setBillTitle(0,this.value)"></label>
  <label class="bill-memo">备注<textarea aria-label="账单备注" rows="2" oninput="setBillMemo(0,this.value)">${esc(billMemo(t))}</textarea></label>
+ ${billTagPicker(t,0)}
  <details class="bill-more" ${billMoreOpen?'open':''} ontoggle="billMoreOpen=this.open"><summary><span>更多</span><small>${t.pool==='free'?'自由':'日常'} · ${esc(t.account||'未设置账户')}</small></summary>
  <label class="record-field"><span>${t.type==='income'?'收入去向':'预算归属'}</span><select aria-label="预算归属" onchange="drafts[0].pool=this.value"><option value="daily" ${t.pool==='daily'?'selected':''}>日常</option><option value="free" ${t.pool==='free'?'selected':''}>自由</option></select></label>
  <label class="record-field"><span>账户</span><select aria-label="账户" onchange="drafts[0].account=this.value">${billOptions(['微信','支付宝','银行卡','现金',t.account||'微信'],t.account)}</select></label>
- <label class="record-field"><span>标签</span><input aria-label="标签" value="${esc((t.tags||[]).join('，'))}" onchange="drafts[0].tags=this.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)"></label>
  <label class="record-field"><span>地点／路线</span><input aria-label="地点或路线" value="${esc(t.location||'')}" onchange="drafts[0].location=this.value.trim()"></label>
  ${typeof t.remark==='string'?`<label class="record-field"><span>原附注</span><input aria-label="原附注" value="${esc(t.remark)}" onchange="drafts[0].remark=this.value"></label>`:''}
  ${t.type==='expense'&&!t.externalPayment?`<div class="bill-allocation"><div><span>${isMonthlyRent(t)?'按月分配':'使用分配'}</span><button onclick="${isMonthlyRent(t)?'billRentSplit()':'draftSplit(0)'}">调整</button></div><div class="bill-allocation-values">${billAllocations(t)}</div>${t.allocations?.length?'<button class="bill-link" onclick="delete drafts[0].allocations;render()">恢复到付款日</button>':''}</div>`:''}
@@ -182,3 +182,60 @@ document.addEventListener('click',event=>{
  event.preventDefault();
  event.stopPropagation();
 },true);
+
+function billAddOption(i,kind,label){
+ return `<details class="bill-add-option"><summary>${label}</summary><div><input aria-label="${label}" maxlength="40"><button type="button" onclick="addBillOption(${i},'${kind}',this.previousElementSibling.value)">添加并选中</button></div></details>`;
+}
+function knownBillTags(){
+ return [...new Set(data.transactions.flatMap(t=>t.tags||[]))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+}
+function billTagPicker(t,i){
+ const selected=t.tags||[];
+ return `<section class="bill-tag-picker"><h2>标签</h2><div class="tag-cloud">${[...new Set([...selected,...knownBillTags()])].map(tag=>`<button type="button" aria-pressed="${selected.includes(tag)}" onclick="toggleBillTag(${i},${billArgument(tag)},this)"># ${esc(tag)}</button>`).join('')}</div>${billAddOption(i,'tag','新增标签')}</section>`;
+}
+function toggleBillTag(i,tag,button){
+ const t=drafts[i],current=t.tags||[];
+ t.tags=current.includes(tag)?current.filter(value=>value!==tag):[...current,tag];
+ button.setAttribute('aria-pressed',String(t.tags.includes(tag)));
+}
+function addBillOption(i,kind,value){
+ const t=drafts[i],name=value.trim();
+ if(!name||name.length>40||['__proto__','constructor','prototype'].includes(name))return toast('请输入有效名称');
+ if(kind==='tag'){
+  t.tags=[...new Set([...(t.tags||[]),name])];
+ }else{
+  if(kind==='main'){
+   if(categoryParts(t).main!==name)t.subcategory='';
+   t.category=name;
+  }else{
+   t.category=categoryParts(t).main;t.subcategory=name;
+  }
+  t.categoryExplicit=true;
+  expandedBillCategories.add(t);
+ }
+ renderDraft(i);
+}
+function tagManagement(){
+ const tags=knownBillTags();
+ sheet('标签管理',`<div class="settings-group">${tags.map(tag=>`<button onclick="renameTagForm(${billArgument(tag)})"># ${esc(tag)} ${icon('chevron',15)}</button>`).join('')||'<p>可在编辑账单时新增标签。</p>'}</div>`);
+}
+function renameTagForm(tag){
+ sheet('重命名标签',`<form onsubmit="event.preventDefault();renameBookTag(${billArgument(tag)},this.elements.tagName.value)"><label class="field">标签名称<input name="tagName" value="${esc(tag)}" maxlength="40" required></label><button class="primary">保存改名</button></form>`);
+}
+function renameBookTag(oldName,value){
+ const name=value.trim();
+ if(!name||name.length>40)return toast('请输入有效标签名称');
+ if(name===oldName)return tagManagement();
+ if(knownBillTags().includes(name))return toast('已有同名标签');
+ const rename=tags=>[...new Set(tags.map(tag=>tag===oldName?name:tag))];
+ data.transactions.forEach(t=>{if(t.tags?.includes(oldName))t.tags=rename(t.tags);});
+ if(oldName===(data.travelImportTag||'旅行')||(!data.travelImportTag&&oldName==='旅游')){
+  data.travelImportTag=name;
+ }
+ if(!persist())return;
+ drafts.forEach(t=>{if(t.tags?.includes(oldName))t.tags=rename(t.tags);});
+ if(tagFilter===oldName)tagFilter=name;
+ if(reportTag===oldName){reportTag=name;ringSelection=null;}
+ render();
+ tagManagement();
+}

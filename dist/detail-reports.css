@@ -29,3 +29,11 @@
 .swipe-delete{position:absolute;inset:0 auto 0 0;width:64px;border:0;background:#a92f5f;color:white}
 .swipe-delete[aria-hidden="true"]{visibility:hidden}
 @media(prefers-reduced-motion:reduce){.swipe-bill > .row{transition:none}}
+
+.bill-add-option{margin:6px 0 10px;font-size:.86rem}
+.bill-add-option summary{color:#963661;cursor:pointer}
+.bill-add-option > div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.bill-add-option input{flex:1 1 130px;min-width:0;width:100%;padding:6px}
+.bill-add-option button,.bill-tag-picker button{padding:6px 10px;border-radius:8px}
+.bill-tag-picker h2{font-size:.9rem;margin:8px 0}
+.bill-tag-picker button[aria-pressed="true"]{background:#f6dce8;color:#81214b}

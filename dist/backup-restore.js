@@ -56,7 +56,7 @@ async function chooseBookBackup(input){
   sheet('确认恢复账本',`<p>已通过校验，共 <b>${book.transactions.length} 笔账单</b>。</p>
    <p>恢复会替换当前本地账本（${data.transactions.length} 笔）。确认后会先保留恢复前备份。</p>
    <button class="primary" onclick="restoreBookBackup()">确认恢复</button>
-   <button class="secondary" onclick="jsonRestoreCandidate=null;overviewMore()">取消</button>`);
+   <button class="secondary" onclick="jsonRestoreCandidate=null;backupManagement()">取消</button>`);
  }catch{
   if(request===jsonRestoreCandidate&&input.isConnected&&!$('#overlay').hidden)toast('无法读取有效的余量 JSON 备份');
  }
